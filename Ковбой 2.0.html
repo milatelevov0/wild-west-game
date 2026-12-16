@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wild West — Survival RPG</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#171b16;color:#f5e5bb;text-align:center;font-family:monospace}
+h2{color:#e5b65d;margin:12px}
+.hud{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin:12px}
+canvas{width:min(96vw,700px);height:auto;border:5px solid #76502d;image-rendering:pixelated}
+.help{font-size:13px;color:#c5b28d;margin:10px}
+</style>
+</head>
+<body>
+<h2>WILD WEST — SURVIVAL RPG</h2>
+<div class="hud">
+ <span id="life">❤️❤️❤️</span><span id="score">⭐ 0</span>
+ <span id="coins">🪙 0</span><span id="weather">☀️ Солнечно</span>
+ <span id="bossinfo">Босс: 300</span>
+</div>
+<canvas id="game" width="700" height="700"></canvas>
+<div class="help">ЛЕВАЯ РУКА: W A S D — движение | Мышь — прицел | ЛКМ / пробел — стрельба</div>
+<script>
+const c=document.getElementById("game"),ctx=c.getContext("2d");
+const W=700,H=700,keys={};let mouse={x:350,y:200};
+let score=0,coins=0,lives=3,frame=0,dead=false,nextBoss=300,boss=null;
+let enemies=[],bullets=[],money=[],hearts=[],particles=[],weatherParticles=[];
+let invulnerable=0,cooldown=0,weather=0,weatherTimer=0;
+let dayPhase=0,dayTimer=0;
+const weatherNames=["☀️ Солнечно","🌧️ Дождь","❄️ Снег","🌫️ Туман"];
+const dayNames=["🌅 Утро","☀️ День","🌇 Закат","🌙 Ночь"];
+const player={x:350,y:350,speed:3.1};
+onkeydown=e=>{keys[e.key.toLowerCase()]=true;if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase()))e.preventDefault()};
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+c.onmousemove=e=>{const r=c.getBoundingClientRect();mouse.x=(e.clientX-r.left)*W/r.width;mouse.y=(e.clientY-r.top)*H/r.height};
+c.onclick=()=>{if(dead){location.reload();return}shoot()};
+function shoot(){if(cooldown>0||dead)return;let a=Math.atan2(mouse.y-player.y,mouse.x-player.x);bullets.push({x:player.x,y:player.y,vx:Math.cos(a)*9,vy:Math.sin(a)*9,enemy:false});cooldown=14}
+function rand(a,b){return Math.random()*(b-a)+a}
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function label(t,x,y,size,color){ctx.font=`bold ${size}px monospace`;ctx.fillStyle=color;ctx.fillText(t,x,y)}
+function tree(x,y,s=1){ctx.save();ctx.translate(x,y);ctx.scale(s,s);rect(-5,7,10,22,"#684329");rect(-17,-2,34,17,"#285b2b");rect(-12,-13,25,17,"#347735");rect(-7,-22,15,14,"#488b38");rect(-3,-19,5,5,"#72a74b");rect(-18,1,7,5,"#1d4927");rect(12,-5,7,6,"#1c4924");ctx.restore()}
+function bush(x,y){rect(x-12,y,24,8,"#26722d");rect(x-8,y-6,13,9,"#358c32");rect(x+2,y-5,10,8,"#438f34");rect(x-6,y-3,4,3,"#a2bd4b")}
+function rock(x,y){rect(x-12,y-5,24,13,"#68736a");rect(x-8,y-10,15,8,"#92978a");rect(x-5,y-7,5,3,"#c0b9a2");rect(x+7,y-1,5,5,"#48544c")}
+function drawWorld(){
+ rect(0,0,W,H,"#78aa43");
+ for(let i=0;i<650;i++){let x=(i*173)%700,y=(i*317)%700;rect(x,y,2,2,i%3===0?"#a0c75b":i%3===1?"#5b943b":"#6c9d3e")}
+ ctx.fillStyle="#c6a45e";ctx.beginPath();ctx.moveTo(0,300);ctx.lineTo(220,300);ctx.lineTo(270,330);ctx.lineTo(430,330);ctx.lineTo(480,360);ctx.lineTo(700,360);ctx.lineTo(700,402);ctx.lineTo(470,402);ctx.lineTo(410,370);ctx.lineTo(250,370);ctx.lineTo(200,340);ctx.lineTo(0,340);ctx.closePath();ctx.fill();
+ for(let x=0;x<700;x+=35){rect(x,0,33,26,"#795f49");rect(x+4,3,13,9,"#a89980");rect(x+18,13,12,8,"#b5a68e");rect(x,674,33,26,"#795f49");rect(x+3,677,13,8,"#a89980")}
+ for(let y=30;y<675;y+=35){rect(0,y,25,33,"#795f49");rect(3,y+3,13,9,"#a89980");rect(675,y,25,33,"#795f49");rect(680,y+4,13,10,"#a89980")}
+ tree(70,110,1.5);tree(615,135,1.3);tree(120,575,1.6);tree(570,560,1.7);tree(340,100,1.1);tree(270,600,1.2);
+ for(let i=0;i<30;i++)bush((i*137)%650+25,(i*193)%640+30);
+ rock(190,185);rock(500,530);rock(350,480);
+}
+function cowboy(x,y){
+ rect(x-11,y+17,23,5,"#42602c");rect(x-9,y+8,7,12,"#453027");rect(x+3,y+8,7,12,"#453027");
+ rect(x-11,y+18,9,4,"#25201b");rect(x+2,y+18,10,4,"#25201b");
+ rect(x-12,y-9,24,20,"#914322");rect(x-9,y-7,18,14,"#c27b3c");rect(x-12,y+5,24,4,"#52351e");rect(x-3,y+4,7,6,"#e0bd5a");
+ rect(x-9,y-22,18,16,"#e6b07d");rect(x-8,y-14,16,5,"#79452d");rect(x-16,y-24,32,5,"#39251b");rect(x-9,y-33,18,10,"#583820");rect(x-8,y-24,16,3,"#c18a42");
+ rect(x-17,y-5,7,12,"#e6b07d");rect(x+10,y-5,7,12,"#e6b07d");
+ ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(mouse.y-y,mouse.x-x));rect(10,-5,18,6,"#77736c");rect(21,-7,8,3,"#34302a");rect(9,0,6,6,"#54351f");ctx.restore();
+}
+function bandit(e){let x=e.x,y=e.y;rect(x-11,y+15,23,4,"#52633a");rect(x-9,y+7,7,13,"#30241d");rect(x+3,y+7,7,13,"#30241d");rect(x-12,y-9,24,19,"#3e4850");rect(x-9,y-5,18,13,"#91442b");rect(x-8,y-22,16,16,"#d6a071");rect(x-13,y-23,26,5,"#38251b");rect(x-8,y-29,16,8,"#55371f");rect(x-7,y-14,4,3,"#17130e");rect(x+3,y-14,4,3,"#17130e");rect(x+9,y-3,14,5,"#777")}
+function drawBoss(b){if(!b)return;let x=b.x,y=b.y;rect(x-30,y+22,60,8,"#46582e");rect(x-26,y-10,52,36,"#652a21");rect(x-20,y-5,40,26,"#963e2c");rect(x-17,y-31,34,26,"#d59b6c");rect(x-25,y-33,50,7,"#32231b");rect(x-16,y-43,32,13,"#453020");rect(x-12,y-19,7,5,"#20140f");rect(x+6,y-19,7,5,"#20140f");rect(x-15,y-8,30,7,"#d0a244");rect(x-37,y-5,15,7,"#777");rect(x+22,y-5,15,7,"#777");rect(x-32,y-53,64,7,"#302018");rect(x-30,y-51,60*b.hp/b.maxHp,3,"#ed4738")}
+function changeWeather(){weather=(weather+1)%4;weatherTimer=0;weatherParticles=[];for(let i=0;i<140;i++)weatherParticles.push({x:rand(0,700),y:rand(0,700),speed:weather===1?rand(8,15):rand(1,3),size:rand(1,4),drift:rand(-2,2)})}
+function drawWeather(){
+ if(weather===0)return;
+ if(weather===1){ctx.strokeStyle="rgba(170,205,225,.65)";ctx.lineWidth=1;weatherParticles.forEach(p=>{ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-4,p.y+12);ctx.stroke()});rect(0,0,700,700,"rgba(35,55,70,.10)")}
+ if(weather===2){weatherParticles.forEach(p=>{ctx.fillStyle="rgba(255,255,255,.9)";ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill()});rect(0,0,700,700,"rgba(220,235,255,.10)")}
+ if(weather===3){let g=ctx.createRadialGradient(350,350,120,350,350,520);g.addColorStop(0,"rgba(180,190,175,0)");g.addColorStop(1,"rgba(90,100,95,.65)");rect(0,0,700,700,g)}
+}
+
+function updateDayCycle(){
+ dayTimer++;
+ // One phase lasts about 35 seconds; full cycle about 2m20s.
+ if(dayTimer>=2100){
+  dayTimer=0;
+  dayPhase=(dayPhase+1)%4;
+ }
+}
+function drawDayCycle(){
+ let tint=null;
+ if(dayPhase===0) tint="rgba(255,190,105,.10)";       // morning
+ if(dayPhase===2) tint="rgba(235,105,45,.24)";        // sunset
+ if(dayPhase===3) tint="rgba(12,20,55,.48)";           // night
+ if(tint) rect(0,0,700,700,tint);
+
+ // Sun / moon indicator in the sky area.
+ if(dayPhase===0){
+  ctx.fillStyle="#ffd47a";ctx.beginPath();ctx.arc(590,95,23,0,Math.PI*2);ctx.fill();
+ }
+ if(dayPhase===1){
+  ctx.fillStyle="#ffe477";ctx.beginPath();ctx.arc(590,95,25,0,Math.PI*2);ctx.fill();
+ }
+ if(dayPhase===2){
+  ctx.fillStyle="#ed8749";ctx.beginPath();ctx.arc(590,125,27,0,Math.PI*2);ctx.fill();
+ }
+ if(dayPhase===3){
+  ctx.fillStyle="#f1edcf";ctx.beginPath();ctx.arc(590,95,18,0,Math.PI*2);ctx.fill();
+  for(let i=0;i<24;i++){
+   let x=(i*83+31)%680+10,y=(i*47+19)%250+20;
+   rect(x,y,2,2,"rgba(255,255,220,.8)");
+  }
+ }
+}
+
+function updateWeather(){weatherTimer++;if(weatherTimer>1300)changeWeather();weatherParticles.forEach(p=>{p.y+=p.speed;p.x+=weather===1?-2:p.drift;if(p.y>700){p.y=-10;p.x=rand(0,700)}if(p.x<0)p.x=700;if(p.x>700)p.x=0})}
+function spawnEnemy(){let side=Math.floor(rand(0,4)),p=rand(100,600);enemies.push({side,x:side===1?625:side===3?75:p,y:side===0?75:side===2?625:p,hp:1,fire:rand(30,100)})}
+function spawnCoin(){money.push({x:rand(90,610),y:rand(90,610),spin:rand(0,6)})}
+function spawnHeart(){if(hearts.length>=2)return;hearts.push({x:rand(90,610),y:rand(90,610),phase:rand(0,6),life:900})}
+function burst(x,y,color){for(let i=0;i<10;i++)particles.push({x,y,vx:rand(-3,3),vy:rand(-3,3),life:20,color})}
+function damage(){if(invulnerable>0||dead)return;lives--;invulnerable=100;burst(player.x,player.y,"#e44b2e");if(lives<=0)dead=true}
+function startBoss(){boss={x:350,y:100,hp:15,maxHp:15,fire:0,dir:1};enemies=[];burst(350,100,"#f4c54b")}
+function updateBoss(){if(!boss)return;boss.x+=boss.dir*1.5;if(boss.x>590||boss.x<110)boss.dir*=-1;boss.fire++;if(boss.fire>85){let a=Math.atan2(player.y-boss.y,player.x-boss.x);for(let i=-2;i<=2;i++){let angle=a+i*.22;bullets.push({x:boss.x,y:boss.y+15,vx:Math.cos(angle)*3.8,vy:Math.sin(angle)*3.8,enemy:true})}boss.fire=0}}
+function update(){
+ if(dead)return;frame++;updateWeather();updateDayCycle();
+ if(keys.w||keys.arrowup)player.y-=player.speed;if(keys.s||keys.arrowdown)player.y+=player.speed;if(keys.a||keys.arrowleft)player.x-=player.speed;if(keys.d||keys.arrowright)player.x+=player.speed;
+ player.x=Math.max(60,Math.min(640,player.x));player.y=Math.max(60,Math.min(640,player.y));
+ if(cooldown>0)cooldown--;if(invulnerable>0)invulnerable--;if(keys[" "])shoot();
+ if(frame%95===0&&!boss&&enemies.length<7)spawnEnemy();if(frame%155===0)spawnCoin();
+ // Сердечки появляются примерно раз в 18 секунд
+ if(frame%1100===0)spawnHeart();
+ enemies.forEach(e=>{if(e.side===0||e.side===2)e.x+=Math.sign(player.x-e.x)*1.1;else e.y+=Math.sign(player.y-e.y)*1.1;e.fire++;if(e.fire>110){let a=Math.atan2(player.y-e.y,player.x-e.x);bullets.push({x:e.x,y:e.y,vx:Math.cos(a)*3.4,vy:Math.sin(a)*3.4,enemy:true});e.fire=0}if(Math.hypot(e.x-player.x,e.y-player.y)<22)damage()});
+ updateBoss();
+ for(let i=bullets.length-1;i>=0;i--){let b=bullets[i];b.x+=b.vx;b.y+=b.vy;
+  if(!b.enemy){enemies.forEach(e=>{if(Math.hypot(b.x-e.x,b.y-e.y)<16&&e.hp>0){e.hp=0;score+=10;burst(e.x,e.y,"#e3a34e");b.x=-100}});
+   if(boss&&Math.hypot(b.x-boss.x,b.y-boss.y)<34){boss.hp--;b.x=-100;burst(boss.x,boss.y,"#e3a34e");if(boss.hp<=0){score+=100;burst(boss.x,boss.y,"#ffcf55");boss=null;nextBoss+=300}}
+  }else if(Math.hypot(b.x-player.x,b.y-player.y)<14){damage();b.x=-100}
+  if(b.x<0||b.x>700||b.y<0||b.y>700)bullets.splice(i,1)
+ }
+ enemies=enemies.filter(e=>e.hp>0);
+ for(let i=money.length-1;i>=0;i--){let m=money[i];m.spin+=.1;if(Math.hypot(m.x-player.x,m.y-player.y)<22){score+=10;coins++;burst(m.x,m.y,"#f5d44f");money.splice(i,1)}}
+ for(let i=hearts.length-1;i>=0;i--){let h=hearts[i];h.phase+=.08;h.life--;if(Math.hypot(h.x-player.x,h.y-player.y)<24&&lives<3){lives++;hearts.splice(i,1);burst(h.x,h.y,"#ff4b65");continue}if(h.life<=0)hearts.splice(i,1)}
+ if(!boss&&score>=nextBoss)startBoss();
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.life--});particles=particles.filter(p=>p.life>0);
+ document.getElementById("life").textContent="❤️".repeat(lives)+"🖤".repeat(3-lives);
+ document.getElementById("score").textContent="⭐ "+score;
+ document.getElementById("coins").textContent="🪙 "+coins;
+ document.getElementById("weather").textContent=weatherNames[weather]+" | "+dayNames[dayPhase];
+ document.getElementById("bossinfo").textContent=boss?"БОСС: "+boss.hp+" HP":"Босс: "+nextBoss;
+}
+function drawCoin(m){let r=Math.abs(Math.sin(m.spin))*3;ctx.fillStyle="#795020";ctx.beginPath();ctx.ellipse(m.x,m.y,9+r,10,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#f5c53e";ctx.beginPath();ctx.ellipse(m.x,m.y-2,7+r,8,0,0,Math.PI*2);ctx.fill();rect(m.x-2,m.y-6,4,8,"#fff0a0")}
+function drawHeart(h){let y=h.y+Math.sin(h.phase)*4,x=h.x;ctx.save();ctx.shadowColor="#ff334f";ctx.shadowBlur=12;rect(x-9,y-7,7,7,"#ff3150");rect(x+2,y-7,7,7,"#ff3150");rect(x-12,y-4,24,9,"#ed2444");rect(x-8,y+3,16,6,"#ed2444");rect(x-4,y+9,8,5,"#c91836");rect(x-7,y-5,4,3,"#ff9aaa");ctx.restore()}
+function draw(){
+ drawWorld();money.forEach(drawCoin);hearts.forEach(drawHeart);enemies.forEach(bandit);if(boss)drawBoss(boss);
+ bullets.forEach(b=>{ctx.fillStyle=b.enemy?"#ed4934":"#fff0a0";ctx.beginPath();ctx.arc(b.x,b.y,4,0,Math.PI*2);ctx.fill()});
+ particles.forEach(p=>rect(p.x,p.y,4,4,p.color));
+ if(invulnerable===0||Math.floor(frame/6)%2===0)cowboy(player.x,player.y);
+ drawWeather();drawDayCycle();
+ if(boss){rect(180,65,340,9,"#38251b");rect(183,68,334*boss.hp/boss.maxHp,3,"#e44931");label("BOSS",325,57,14,"#fff0b0")}
+ if(dead){rect(100,250,500,190,"rgba(25,20,15,.95)");label("GAME OVER",235,315,38,"#edb75d");label("СЧЁТ: "+score,275,355,23,"#fff0ba");label("МОНЕТЫ: "+coins,265,388,18,"#f2ce62");label("КЛИКНИ ДЛЯ РЕСТАРТА",205,420,17,"#fff")}
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+for(let i=0;i<15;i++)spawnCoin();
+loop();
+</script>
+</body>
+</html>
